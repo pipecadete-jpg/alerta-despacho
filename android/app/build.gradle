@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'cl.alerta.despacho'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'cl.alerta.despacho'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+    }
+
+    // Firma fija para que las actualizaciones se instalen encima de la versión anterior.
+    signingConfigs {
+        alerta {
+            storeFile file('alerta.keystore')
+            storePassword 'alerta123'
+            keyAlias 'alerta'
+            keyPassword 'alerta123'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.alerta
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.alerta
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Reconocimiento de voz sin internet (Vosk)
+    implementation 'net.java.dev.jna:jna:5.13.0@aar'
+    implementation 'com.alphacephei:vosk-android:0.3.47'
+}
