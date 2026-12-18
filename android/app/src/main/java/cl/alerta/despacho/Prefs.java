@@ -30,6 +30,15 @@ public final class Prefs {
         sp(c).edit().putBoolean("auto", v).apply();
     }
 
+    /** Modo radio: el reconocedor busca solo las palabras de la frase (más sensible con audio de radio). */
+    public static boolean radioMode(Context c) {
+        return sp(c).getBoolean("radio", true);
+    }
+
+    public static void setRadioMode(Context c, boolean v) {
+        sp(c).edit().putBoolean("radio", v).apply();
+    }
+
     public static String log(Context c) {
         return sp(c).getString("log", "");
     }

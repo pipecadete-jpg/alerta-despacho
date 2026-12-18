@@ -84,11 +84,26 @@ public class MainActivity extends Activity {
         phrases.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            public void afterTextChanged(Editable s) { Prefs.setPhrases(MainActivity.this, s.toString()); }
+            public void afterTextChanged(Editable s) {
+                Prefs.setPhrases(MainActivity.this, s.toString());
+                handler.removeCallbacks(reload);
+                handler.postDelayed(reload, 1500);
+            }
         });
         col.addView(phrases);
         TextView note = text("«base cinco cinco», «base 55» y «base cincuenta y cinco» cuentan como lo mismo.", 13, false);
         col.addView(note);
+
+        CheckBox radio = new CheckBox(this);
+        radio.setText("Modo radio (recomendado): busca solo tu frase. Más sensible con audio de radio o por cable.");
+        radio.setTextSize(16);
+        radio.setChecked(Prefs.radioMode(this));
+        radio.setOnCheckedChangeListener((b, c) -> {
+            Prefs.setRadioMode(this, c);
+            reload.run();
+        });
+        col.addView(radio);
+        col.addView(text("Desactívalo solo para ver en pantalla todo lo que la app entiende (sirve para revisar si el audio llega bien).", 13, false));
 
         CheckBox auto = new CheckBox(this);
         auto.setText("Volver a escuchar sola al apagar la alarma");
@@ -136,12 +151,23 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        handler.removeCallbacksAndMessages(null);
+        handler.removeCallbacks(tickRunnable);
     }
+
+    /** Si está escuchando, rehace el reconocedor con la frase o el modo nuevos. */
+    private final Runnable reload = () -> {
+        String st = ListenService.state;
+        if ("listening".equals(st) || "paused".equals(st)) {
+            startService(new Intent(this, ListenService.class).setAction(ListenService.ACTION_RELOAD));
+        }
+    };
+
+    private final Runnable tickRunnable = this::tick;
 
     private void tick() {
         refresh();
-        handler.postDelayed(this::tick, 500);
+        handler.removeCallbacks(tickRunnable);
+        handler.postDelayed(tickRunnable, 500);
     }
 
     private void refresh() {

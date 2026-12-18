@@ -30,6 +30,7 @@ public class ListenService extends Service implements RecognitionListener {
     public static final String ACTION_RESUME = "cl.alerta.RESUME";
     public static final String ACTION_DISMISS = "cl.alerta.DISMISS";
     public static final String ACTION_STOP = "cl.alerta.STOP";
+    public static final String ACTION_RELOAD = "cl.alerta.RELOAD";
 
     // Estados: off, loading, listening, alarm, paused, error
     public static volatile String state = "off";
@@ -48,6 +49,7 @@ public class ListenService extends Service implements RecognitionListener {
     private PowerManager.WakeLock wakeLock;
     private boolean skipUntilFinal = false;
     private boolean foreground = false;
+    private boolean radioActive = false;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -75,6 +77,9 @@ public class ListenService extends Service implements RecognitionListener {
         switch (action) {
             case ACTION_STOP:
                 shutdown();
+                return START_NOT_STICKY;
+            case ACTION_RELOAD:
+                if (speech != null) reloadRecognizer();
                 return START_NOT_STICKY;
             case ACTION_DISMISS:
                 goForeground();
@@ -132,7 +137,9 @@ public class ListenService extends Service implements RecognitionListener {
 
     private void startRecognizer() {
         try {
-            recognizer = new Recognizer(model, 16000.0f);
+            String grammar = Prefs.radioMode(this) ? Matcher.grammar(Prefs.phrases(this)) : null;
+            radioActive = grammar != null;
+            recognizer = radioActive ? new Recognizer(model, 16000.0f, grammar) : new Recognizer(model, 16000.0f);
             speech = new SpeechService(recognizer, 16000.0f);
             speech.startListening(this);
             skipUntilFinal = false;
@@ -142,6 +149,24 @@ public class ListenService extends Service implements RecognitionListener {
             error = "No se pudo abrir el micrófono: " + e.getMessage();
         }
         updateRunNotification();
+    }
+
+    /** Al cambiar la frase o el modo: rehace el reconocedor sin apagar el servicio. */
+    private void reloadRecognizer() {
+        String before = state;
+        speech.stop();
+        speech.shutdown();
+        speech = null;
+        if (recognizer != null) {
+            recognizer.close();
+            recognizer = null;
+        }
+        startRecognizer();
+        if (("paused".equals(before) || "alarm".equals(before)) && speech != null) {
+            speech.setPause(true);
+            state = before;
+            updateRunNotification();
+        }
     }
 
     private void resumeListening() {
@@ -154,7 +179,13 @@ public class ListenService extends Service implements RecognitionListener {
     @Override
     public void onPartialResult(String hypothesis) {
         if (skipUntilFinal) return;
-        handle(field(hypothesis, "partial"));
+        String t = field(hypothesis, "partial");
+        if (radioActive) {
+            // En modo radio solo se decide con el resultado final (menos falsas alarmas).
+            show(t);
+            return;
+        }
+        handle(t);
     }
 
     @Override
@@ -191,9 +222,22 @@ public class ListenService extends Service implements RecognitionListener {
         }
     }
 
+    /** Texto para la pantalla; "[unk]" = se oye algo que no es la frase. */
+    private static String clean(String text) {
+        return text == null ? "" : text.replace("[unk]", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    private void show(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        String c = clean(text);
+        lastHeard = c.isEmpty() ? "(se oye audio, pero no es tu frase)" : c;
+    }
+
     private void handle(String text) {
         if (text == null || text.trim().isEmpty()) return;
-        lastHeard = text;
+        show(text);
+        text = clean(text);
+        if (text.isEmpty()) return;
         if (!"listening".equals(state)) return;
         if (Matcher.matches(text, Prefs.phrases(this))) {
             trigger(text);
